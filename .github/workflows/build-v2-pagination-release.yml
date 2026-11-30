@@ -75,6 +75,13 @@ jobs:
 
           git checkout --detach "$upstream_sha"
           git cherry-pick -x "$picker_sha"
+          # Upstream's shorthand already enables this; avoid duplicate JSX props on replay.
+          picker_component=packages/tui/src/component/dialog-session-list.tsx
+          if git grep -q -E '^      preserveSelection[[:space:]]*$' "$upstream_sha" -- "$picker_component"; then
+            sed -i '/^      preserveSelection={true}[[:space:]]*$/d' "$picker_component"
+            git add "$picker_component"
+            git commit --amend --no-edit
+          fi
           git cherry-pick -x "$fixture_sha"
 
           prepared_sha=$(git rev-parse HEAD)
