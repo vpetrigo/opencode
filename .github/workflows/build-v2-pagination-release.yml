@@ -41,7 +41,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
-      - name: Validate pins and replay patches
+      - name: Validate pins and prepare replay
         id: prepare
         shell: bash
         run: |
@@ -51,43 +51,52 @@ jobs:
             echo "Expected a stable v2.X.Y release tag, got: ${UPSTREAM_TAG}" >&2
             exit 1
           fi
+          upstream=https://github.com/anomalyco/opencode.git
+          git fetch --no-tags "$upstream" "+refs/tags/${UPSTREAM_TAG}:refs/tags/${UPSTREAM_TAG}"
+          upstream_sha=$(git rev-parse "refs/tags/${UPSTREAM_TAG}^{commit}")
+
+          # Select the adapted history when upstream includes session-ID lookup.
+          replay_branch=pagination-replay
+          base_tag=v2.2.6
+          base_sha=dc2ffcf8bf26f9e669b6aa22b95f50e12be15e06
           picker_sha=2ff5e33e3b627581c101d5978431a5d55a957cee
           fixture_sha=59e39c77cec8990b85415e6ccfec568b6957d22a
-          expected_picker_parent=dc2ffcf8bf26f9e669b6aa22b95f50e12be15e06
-          expected_fixture_parent=2ff5e33e3b627581c101d5978431a5d55a957cee
-          expected_tip=59e39c77cec8990b85415e6ccfec568b6957d22a
-
-          git fetch origin '+refs/heads/pagination-replay:refs/remotes/origin/pagination-replay'
-          git fetch https://github.com/anomalyco/opencode.git "+refs/tags/${UPSTREAM_TAG}:refs/tags/${UPSTREAM_TAG}" '+refs/tags/v2.2.6:refs/tags/v2.2.6'
-          upstream_sha=$(git rev-parse "refs/tags/${UPSTREAM_TAG}^{commit}")
-          official_sha=$(git rev-parse 'refs/tags/v2.2.6^{commit}')
-          patch_tip=$(git rev-parse 'refs/remotes/origin/pagination-replay^{commit}')
-
-          test "$official_sha" = "$expected_picker_parent"
-          test "$patch_tip" = "$expected_tip"
-          test "$(git rev-parse "${picker_sha}^1")" = "$expected_picker_parent"
-          test "$(git rev-parse "${fixture_sha}^1")" = "$expected_fixture_parent"
-          test "$(git rev-parse "${patch_tip}^1")" = "$expected_fixture_parent"
-          for commit in "$picker_sha" "$fixture_sha" "$patch_tip"; do
-            parents=$(git rev-list --parents -n 1 "$commit" | wc -w)
-            test "$parents" -eq 2
-          done
-
-          git checkout --detach "$upstream_sha"
-          git cherry-pick -x "$picker_sha"
-          # Upstream's shorthand already enables this; avoid duplicate JSX props on replay.
-          picker_component=packages/tui/src/component/dialog-session-list.tsx
-          if git grep -q -E '^      preserveSelection[[:space:]]*$' "$upstream_sha" -- "$picker_component"; then
-            sed -i '/^      preserveSelection={true}[[:space:]]*$/d' "$picker_component"
-            git add "$picker_component"
-            git commit --amend --no-edit
+          if git merge-base --is-ancestor f563c1f89a2d0807aec8b88f58980dad549d8ebb "$upstream_sha" 2>/dev/null; then
+            replay_branch=pagination-replay-v245
+            base_tag=v2.4.5
+            base_sha=891bb1ba27226896e237752663fa4d9e5067ed1d
+            picker_sha=77fd918ca9ff1c6991b75cae0300974685860612
+            fixture_sha=6ed0479677dd9219a52fb96c139a36bb88a59410
           fi
-          git cherry-pick -x "$fixture_sha"
+
+          if [[ "$base_tag" != "$UPSTREAM_TAG" ]]; then
+            git fetch --no-tags "$upstream" "+refs/tags/${base_tag}:refs/tags/${base_tag}"
+          fi
+          git fetch --no-tags origin "+refs/heads/${replay_branch}:refs/remotes/origin/${replay_branch}"
+          test "$(git rev-parse "refs/tags/${base_tag}^{commit}")" = "$base_sha"
+          test "$(git rev-parse "refs/remotes/origin/${replay_branch}^{commit}")" = "$fixture_sha"
+          test "$(git show -s --format=%P "$picker_sha")" = "$base_sha"
+          test "$(git show -s --format=%P "$fixture_sha")" = "$picker_sha"
+
+          if [[ "$upstream_sha" == "$base_sha" ]]; then
+            git checkout --detach "$fixture_sha"
+          else
+            git checkout --detach "$upstream_sha"
+            git cherry-pick -x "$picker_sha"
+            # Older replay adds a prop that some upstream tags already set.
+            picker_component=packages/tui/src/component/dialog-session-list.tsx
+            if [[ "$replay_branch" == "pagination-replay" ]] &&
+              git grep -q -E '^      preserveSelection[[:space:]]*$' "$upstream_sha" -- "$picker_component"; then
+              sed -i '/^      preserveSelection={true}[[:space:]]*$/d' "$picker_component"
+              git add "$picker_component"
+              git commit --amend --no-edit
+            fi
+            git cherry-pick -x "$fixture_sha"
+          fi
 
           prepared_sha=$(git rev-parse HEAD)
-          test "$(git rev-list --count "${upstream_sha}..${prepared_sha}")" -eq 2
+          test "$(git rev-parse "${prepared_sha}~2")" = "$upstream_sha"
           test -z "$(git rev-list --merges "${upstream_sha}..${prepared_sha}")"
-          test "$(git rev-parse "${prepared_sha}~1")" != "$upstream_sha"
 
           prepared_ref="verification-v2-source-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           prepared_bundle="$RUNNER_TEMP/prepared-v2.bundle"
@@ -96,7 +105,8 @@ jobs:
           git bundle create "$prepared_bundle" "refs/heads/${prepared_ref}"
           git bundle verify "$prepared_bundle"
           short_sha=${prepared_sha:0:7}
-          v2_version="${UPSTREAM_TAG#v}-pagination.${short_sha}"
+          # Keep stable upstream SemVer precedence for plugin minimum-version checks.
+          v2_version="${UPSTREAM_TAG#v}+pagination.${short_sha}"
 
           echo "prepared_sha=${prepared_sha}" >> "$GITHUB_OUTPUT"
           echo "prepared_ref=${prepared_ref}" >> "$GITHUB_OUTPUT"
