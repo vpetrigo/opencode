@@ -72,10 +72,10 @@ jobs:
         run: |
           set -euo pipefail
           tags=$(git ls-remote --tags --refs https://github.com/anomalyco/opencode.git \
-            | awk '$2 ~ /^refs\/tags\/v2\.[0-9]+\.[0-9]+$/ { sub("refs/tags/", "", $2); split($2, version, "."); if (version[2] > 0 || version[3] >= 21) print $2 }' \
+            | awk '$2 ~ /^refs\/tags\/v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ { sub("refs/tags/", "", $2); split($2, version, "."); if (version[2] > 4 || (version[2] == 4 && version[3] >= 5)) print $2 }' \
             | sort -V | tail -n 1)
           if [ -z "$tags" ]; then
-            echo 'No stable v2 tags at or above v2.0.21'
+            echo 'No stable v2 tags at or above v2.4.5'
           fi
           for upstream_tag in $tags; do
             releases=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100")

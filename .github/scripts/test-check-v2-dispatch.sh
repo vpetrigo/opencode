@@ -19,24 +19,28 @@ PY
 mkdir "$tmp/bin"
 cat > "$tmp/bin/git" <<'SH'
 #!/usr/bin/env bash
-printf 'abc refs/tags/v2.2.7\n'
+printf 'abc refs/tags/v2.4.4\n'
+if [[ "$MODE" != old_only ]]; then
+  printf 'abc refs/tags/v2.4.5\nabc refs/tags/v2.4.6-rc.1\n'
+fi
 SH
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+[[ "$MODE" != old_only ]] || { echo "unexpected GitHub API call for old tags" >&2; exit 2; }
 case "$*" in
   *'repos/test/releases?per_page=100'*)
     [[ "$MODE" != api_error ]] || { echo 'HTTP 500' >&2; exit 1; }
     case "$MODE" in
-      matching) printf '[[{"tag_name":"v2-pagination-v2.2.7-deadbeef","draft":false,"prerelease":true,"assets":%s}]]\n' "$ASSETS" ;;
-      incomplete) printf '[[{"tag_name":"v2-pagination-v2.2.7-deadbeef","draft":false,"prerelease":true,"assets":[]}]]\n' ;;
-      unrelated) printf '[[{"tag_name":"v2-pagination-v2.2.70-deadbeef","draft":false,"prerelease":true,"assets":%s}]]\n' "$ASSETS" ;;
-      invalid_suffix) printf '[[{"tag_name":"v2-pagination-v2.2.7-foo-deadbeef","draft":false,"prerelease":true,"assets":%s}]]\n' "$ASSETS" ;;
+      matching) printf '[[{"tag_name":"v2-pagination-v2.4.5-deadbeef","draft":false,"prerelease":true,"assets":%s}]]\n' "$ASSETS" ;;
+      incomplete) printf '[[{"tag_name":"v2-pagination-v2.4.5-deadbeef","draft":false,"prerelease":true,"assets":[]}]]\n' ;;
+      unrelated) printf '[[{"tag_name":"v2-pagination-v2.4.50-deadbeef","draft":false,"prerelease":true,"assets":%s}]]\n' "$ASSETS" ;;
+      invalid_suffix) printf '[[{"tag_name":"v2-pagination-v2.4.5-foo-deadbeef","draft":false,"prerelease":true,"assets":%s}]]\n' "$ASSETS" ;;
       *) printf '[[]]\n' ;;
     esac ;;
-  *'matching-refs/tags/v2-pagination-v2.2.7-'*)
+  *'matching-refs/tags/v2-pagination-v2.4.5-'*)
     [[ "$MODE" != refs_error ]] || { echo 'HTTP 500' >&2; exit 1; }
-    if [[ "$MODE" == orphan ]]; then printf '[[{"ref":"refs/tags/v2-pagination-v2.2.7-deadbeef"}]]\n'; else printf '[[]]\n'; fi ;;
-  *'workflow run'*) echo dispatch >> "$DISPATCH_LOG" ;;
+    if [[ "$MODE" == orphan ]]; then printf '[[{"ref":"refs/tags/v2-pagination-v2.4.5-deadbeef"}]]\n'; else printf '[[]]\n'; fi ;;
+  *'workflow run'*'upstream_tag=v2.4.5') echo dispatch >> "$DISPATCH_LOG" ;;
   *) echo "unexpected gh invocation: $*" >&2; exit 2 ;;
 esac
 SH
@@ -56,6 +60,7 @@ run_case() {
   fi
 }
 
+run_case old_only skip
 run_case matching skip
 run_case unrelated dispatch
 run_case missing dispatch
