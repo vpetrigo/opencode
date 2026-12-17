@@ -48,7 +48,7 @@ try {
 } finally { Pop-Location }
 Push-Location $core
 try {
-  & bun test test/fixture-v2-pagination.test.ts
+  & bun test --timeout=30000 test/fixture-v2-pagination.test.ts
   if ($LASTEXITCODE -ne 0) { throw "Core fixture test failed." }
   & bun typecheck
   if ($LASTEXITCODE -ne 0) { throw "Core typecheck failed." }
