@@ -56,7 +56,7 @@ try {
 
 Push-Location $source
 try {
-  & bun ./packages/cli/script/build.ts --single
+  & bun ./packages/cli/script/build.ts --single --skip-web-ui
   if ($LASTEXITCODE -ne 0) { throw "CLI build failed." }
 } finally { Pop-Location }
 
